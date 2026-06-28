@@ -1,0 +1,12 @@
+.gradle/
+.idea/
+.tools/
+build/
+**/build/
+*.iml
+*.log
+out/
+dist/
+local.properties
+.local-signing/
+.tools/android-sdk/

@@ -1,0 +1,3 @@
+# Copy this file to local.properties when ANDROID_HOME is not configured.
+# Replace the value with the Android SDK path for the current machine.
+sdk.dir=REPLACE_WITH_ANDROID_SDK_PATH
