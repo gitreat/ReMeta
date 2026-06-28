@@ -1,0 +1,11 @@
+# Kept as the dependency version source of truth. The standard `libs.versions.toml`
+# name is intentionally avoided because Gradle 8.14 + Oracle JDK 21.0.11 on
+# Windows can fail while closing the generated version-catalog compiler file
+# system. Build scripts mirror these pinned values until that toolchain issue is
+# removed.
+
+[versions]
+kotlin = "2.3.10"
+compose = "1.10.3"
+coroutines = "1.10.2"
+gradle = "8.14.3"
