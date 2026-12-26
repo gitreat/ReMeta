@@ -64,7 +64,12 @@ fun main(args: Array<String>) {
     if (args.any { it == "-d" }) System.setProperty("remeta.debug", "true")
     val fileArguments = args.filterNot { it.startsWith("-") }
     val coordinator = SingleInstanceCoordinator()
-    if (coordinator.forwardIfRunning(fileArguments)) {
+    // Forward absolute paths: the running instance has a different working
+    // directory, so a relative path would resolve against the wrong folder.
+    val forwardArguments = fileArguments.map {
+        SingleInstanceCoordinator.encodeOpenMessage(File(it).absolutePath, safeMode)
+    }
+    if (coordinator.forwardIfRunning(forwardArguments)) {
         coordinator.close()
         return
     }
@@ -75,7 +80,20 @@ fun main(args: Array<String>) {
         val controller = remember { DesktopController(strings, safeModeDefault = safeMode) }
         val appIcon = painterResource("logo.png")
 
+        // Start listening as soon as the controller exists, not when the
+        // window's LaunchedEffect runs, so a second launch during startup
+        // can hand its files over instead of losing them.
         DisposableEffect(Unit) {
+            coordinator.start { message ->
+                EventQueue.invokeLater {
+                    if (message == SingleInstanceCoordinator.FOCUS_MESSAGE) {
+                        controller.homeFocusRequest++
+                    } else {
+                        val open = SingleInstanceCoordinator.decodeOpenMessage(message)
+                        controller.requestOpen(File(open.path), open.safeMode)
+                    }
+                }
+            }
             onDispose { coordinator.close() }
         }
 
@@ -87,15 +105,6 @@ fun main(args: Array<String>) {
             val settingsState = remember { WindowSettingsState() }
             ApplyWindowTheme(window, settings)
             LaunchedEffect(Unit) {
-                coordinator.start { message ->
-                    EventQueue.invokeLater {
-                        if (message == SingleInstanceCoordinator.FOCUS_MESSAGE) {
-                            controller.homeFocusRequest++
-                        } else {
-                            controller.requestOpen(File(message))
-                        }
-                    }
-                }
                 fileArguments.forEach { controller.requestOpen(File(it)) }
             }
             LaunchedEffect(controller.homeFocusRequest) {
@@ -119,7 +128,7 @@ fun main(args: Array<String>) {
                     )
                     HomeView(window, strings, controller, Modifier.weight(1f))
                 }
-                GlobalDialogs(strings, controller, ::exitApplication)
+                GlobalDialogs(window, strings, controller, ::exitApplication)
                 SettingsDialogs(strings, settings, settingsState)
             }
         }
@@ -317,7 +326,15 @@ private fun SessionDialogs(
             onDismissRequest = { session.showClosePrompt = false },
             title = { Text(strings["unsavedTitle"]) },
             text = { Text(strings["unsavedBody"]) },
-            confirmButton = { TextButton(onClick = { controller.saveAndClose(session) }) { Text(strings["save"]) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    // Same overwrite confirmation as the normal save path.
+                    val snapshot = SafeBookSaver.snapshot(session.outputFile)
+                    if (!snapshot.existed || confirmOverwrite(window, strings, listOf(session.outputFile))) {
+                        controller.saveAndClose(session, snapshot)
+                    }
+                }) { Text(strings["save"]) }
+            },
             dismissButton = {
                 Row {
                     TextButton(onClick = { controller.discardAndClose(session) }) { Text(strings["discard"]) }
@@ -437,7 +454,12 @@ private fun RawBytesDialog(strings: Strings, session: DocumentSession, index: In
 }
 
 @Composable
-private fun GlobalDialogs(strings: Strings, controller: DesktopController, exit: () -> Unit) {
+private fun GlobalDialogs(
+    window: ComposeWindow,
+    strings: Strings,
+    controller: DesktopController,
+    exit: () -> Unit,
+) {
     controller.errorMessage?.let {
         MessageDialog(strings, strings["error"], strings.localizeMessage(it), controller::clearMessages)
     }
@@ -449,7 +471,18 @@ private fun GlobalDialogs(strings: Strings, controller: DesktopController, exit:
             onDismissRequest = { controller.showExitPrompt = false },
             title = { Text(strings["unsavedTitle"]) },
             text = { Text(strings["exitUnsavedBody"]) },
-            confirmButton = { TextButton(onClick = { controller.saveAllAndExit(exit) }) { Text(strings["saveAll"]) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    // Same overwrite confirmation as the normal save path,
+                    // with snapshots taken at confirmation time.
+                    val dirty = controller.sessions.filter { it.dirty }
+                    val snapshots = dirty.associateWith { SafeBookSaver.snapshot(it.outputFile) }
+                    val existing = dirty.filter { snapshots[it]?.existed == true }.map { it.outputFile }
+                    if (existing.isEmpty() || confirmOverwrite(window, strings, existing)) {
+                        controller.saveAllAndExit(exit, snapshots)
+                    }
+                }) { Text(strings["saveAll"]) }
+            },
             dismissButton = {
                 Row {
                     TextButton(onClick = { controller.discardAllAndExit(exit) }) { Text(strings["discardAll"]) }
@@ -507,6 +540,14 @@ internal fun parseDroppedFile(value: String): File {
 }
 
 private val RECENT_REMOVE_BUTTON_WIDTH = 72.dp
+
+private fun confirmOverwrite(window: ComposeWindow, strings: Strings, targets: List<File>): Boolean =
+    JOptionPane.showConfirmDialog(
+        window,
+        strings["overwrite"] + "\n" + targets.joinToString("\n") { it.absolutePath },
+        strings["saveAs"],
+        JOptionPane.YES_NO_OPTION,
+    ) == JOptionPane.YES_OPTION
 
 private fun requestSaveWithOverwrite(
     window: ComposeWindow,

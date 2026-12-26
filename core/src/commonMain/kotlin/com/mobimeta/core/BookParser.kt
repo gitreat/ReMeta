@@ -50,14 +50,30 @@ class BookParser {
             else -> FormatKind.MOBI7
         }
 
+        val titleBytes = record0.copyOfRange(fullNameOffset, fullNameOffset + fullNameLength)
+        val metadataLossy = !encoding.isLosslesslyDecodable(titleBytes) ||
+            exth.records.any { record ->
+                record.type != BOOLEAN_EXTH_TYPE &&
+                    record.description != null &&
+                    !encoding.isLosslesslyDecodable(record.data)
+            }
         val warnings = buildList {
             if (format == FormatKind.KF8) add("KF8/AZW3 save updates the first MOBI header.")
             if (format == FormatKind.HYBRID) add("Hybrid save updates only the first MOBI header.")
             if (encryption != 0) add("Encrypted/DRM-protected content is not decrypted; save changes metadata only.")
             if (encoding == BookEncoding.UNSUPPORTED) add("This file uses an unsupported character encoding.")
+            if (metadataLossy) {
+                add("Metadata contains invalid UTF-8; the file is read-only so saving cannot alter it.")
+            }
         }
-        val readOnlyReason = if (encoding == BookEncoding.UNSUPPORTED) warnings.last() else null
-        val canEdit = encoding != BookEncoding.UNSUPPORTED
+        val readOnlyReason = when {
+            encoding == BookEncoding.UNSUPPORTED ->
+                "This file uses an unsupported character encoding."
+            metadataLossy ->
+                "Metadata contains invalid UTF-8; the file is read-only so saving cannot alter it."
+            else -> null
+        }
+        val canEdit = readOnlyReason == null
 
         return BookDocument(
             format = format,

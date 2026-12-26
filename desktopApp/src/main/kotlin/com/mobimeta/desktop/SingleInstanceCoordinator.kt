@@ -33,28 +33,41 @@ class SingleInstanceCoordinator {
     }
     private var server: ServerSocket? = null
 
+    /**
+     * Returns true only when the running instance acknowledged the hand-off.
+     * When delivery cannot be confirmed (primary still starting, hung, or a
+     * message is too long to forward), returns false so this process opens
+     * its own window instead of silently dropping the requested files.
+     */
     fun forwardIfRunning(arguments: List<String>): Boolean {
         if (instanceLock != null) return false
+        if (arguments.any { it.length > MAX_MESSAGE_LENGTH }) return false
         repeat(FORWARD_RETRIES) {
             val port = preferences.getInt(PORT_KEY, -1)
             val serverNonce = preferences.get(NONCE_KEY, null)
             if (port > 0 && serverNonce != null) {
                 try {
                     Socket(InetAddress.getLoopbackAddress(), port).use { socket ->
+                        socket.soTimeout = ACK_TIMEOUT_MS
                         PrintWriter(socket.getOutputStream().writer(Charsets.UTF_8), true).use { writer ->
                             writer.println(serverNonce)
                             if (arguments.isEmpty()) writer.println(FOCUS_MESSAGE)
-                            arguments.filter { it.length <= MAX_MESSAGE_LENGTH }.forEach(writer::println)
+                            arguments.forEach(writer::println)
+                            writer.flush()
+                            socket.shutdownOutput()
+                            val ack = BufferedReader(
+                                InputStreamReader(socket.getInputStream(), Charsets.UTF_8),
+                            ).readLine()
+                            if (ack == ACK_MESSAGE) return true
                         }
                     }
-                    return true
                 } catch (_: Exception) {
                     // The primary process may still be starting.
                 }
             }
             Thread.sleep(FORWARD_RETRY_DELAY_MS)
         }
-        return true
+        return false
     }
 
     fun start(onMessage: (String) -> Unit) {
@@ -73,6 +86,8 @@ class SingleInstanceCoordinator {
                             reader.lineSequence()
                                 .filter { it.length <= MAX_MESSAGE_LENGTH }
                                 .forEach(onMessage)
+                            PrintWriter(socket.getOutputStream().writer(Charsets.UTF_8), true)
+                                .println(ACK_MESSAGE)
                         }
                     }
                 } catch (_: SocketTimeoutException) {
@@ -96,12 +111,29 @@ class SingleInstanceCoordinator {
         executor.shutdownNow()
     }
 
+    data class OpenMessage(val path: String, val safeMode: Boolean)
+
     companion object {
         const val FOCUS_MESSAGE = "__FOCUS__"
+        private const val ACK_MESSAGE = "__ACK__"
+        private const val SAFE_PREFIX = "__SAFE__\t"
         private const val MAX_MESSAGE_LENGTH = 32_768
-        private const val FORWARD_RETRIES = 20
+        // The primary may still be starting its UI; wait up to ~10 seconds
+        // for it to acknowledge before opening a second window.
+        private const val FORWARD_RETRIES = 100
         private const val FORWARD_RETRY_DELAY_MS = 100L
+        private const val ACK_TIMEOUT_MS = 2_000
         private const val PORT_KEY = "ipc.port"
         private const val NONCE_KEY = "ipc.nonce"
+
+        fun encodeOpenMessage(path: String, safeMode: Boolean): String =
+            if (safeMode) SAFE_PREFIX + path else path
+
+        fun decodeOpenMessage(message: String): OpenMessage =
+            if (message.startsWith(SAFE_PREFIX)) {
+                OpenMessage(message.removePrefix(SAFE_PREFIX), safeMode = true)
+            } else {
+                OpenMessage(message, safeMode = false)
+            }
     }
 }

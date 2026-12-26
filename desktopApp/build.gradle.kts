@@ -18,6 +18,8 @@ dependencies {
     testImplementation(kotlin("test-junit5"))
 }
 
+val reMetaVersion = "1.0.1"
+
 val reMetaDistDirectory = providers.environmentVariable("REMETA_DIST_DIR").orNull
     ?.let { file(it) }
     ?: rootProject.file("dist")
@@ -28,7 +30,7 @@ compose.desktop {
 
         nativeDistributions {
             packageName = "ReMeta"
-            packageVersion = "1.0.0"
+            packageVersion = reMetaVersion
             description = "MOBI, AZW and AZW3 metadata viewer and editor"
             vendor = "ReMeta"
 
@@ -105,7 +107,7 @@ tasks.register<Zip>("packagePortable") {
     dependsOn(addWhisperPrepLauncher)
     from(layout.buildDirectory.dir("compose/binaries/main/app/ReMeta"))
     from("packaging/register-file-associations.ps1")
-    archiveFileName.set("ReMeta-1.0.0-windows-portable.zip")
+    archiveFileName.set("ReMeta-$reMetaVersion-windows-portable.zip")
     destinationDirectory.set(layout.dir(providers.provider { reMetaDistDirectory }))
 }
 
@@ -136,13 +138,18 @@ tasks.register<Exec>("packageWindowsMsi") {
             "--app-image", appImage.absolutePath,
             "--dest", destination.absolutePath,
             "--name", "ReMeta",
-            "--app-version", "1.0.0",
+            "--app-version", reMetaVersion,
             "--vendor", "ReMeta",
             "--description", "MOBI, AZW and AZW3 metadata viewer and editor",
             "--icon", file("packaging/logo.ico").absolutePath,
             "--win-menu",
+            "--win-menu-group", "ReMeta",
             "--win-shortcut",
             "--win-per-user-install",
+            "--win-dir-chooser",
+            // Must match compose.desktop nativeDistributions.windows.upgradeUuid
+            // so future MSI releases upgrade this installation in place.
+            "--win-upgrade-uuid", "7694a52b-561d-4f57-9750-f818165df034",
             "--file-associations", file("packaging/mobi.properties").absolutePath,
             "--file-associations", file("packaging/azw.properties").absolutePath,
             "--file-associations", file("packaging/azw3.properties").absolutePath,

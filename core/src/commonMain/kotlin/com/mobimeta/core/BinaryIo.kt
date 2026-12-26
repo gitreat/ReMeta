@@ -74,6 +74,23 @@ internal fun String.encodeBook(encoding: BookEncoding): ByteArray = when (encodi
 
 fun BookEncoding.decodeMetadata(bytes: ByteArray): String = bytes.decodeCString(this)
 
+/**
+ * True when [bytes] (up to the first NUL, matching [decodeCString]) decode
+ * without loss under this encoding. Saving a book whose title or text EXTH
+ * records are not valid UTF-8 would silently rewrite those bytes with the
+ * U+FFFD replacement character, so such books are opened read-only.
+ */
+internal fun BookEncoding.isLosslesslyDecodable(bytes: ByteArray): Boolean {
+    if (this != BookEncoding.UTF8) return true
+    val end = bytes.indexOf(0).let { if (it == -1) bytes.size else it }
+    return try {
+        bytes.decodeToString(0, end, throwOnInvalidSequence = true)
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
 fun BookEncoding.encodeMetadata(value: String): ByteArray = value.encodeBook(this)
 
 private fun decodeCp1252(bytes: ByteArray): String = buildString(bytes.size) {

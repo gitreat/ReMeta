@@ -2,6 +2,7 @@ package com.mobimeta.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -135,6 +136,36 @@ class BookCoreTest {
     }
 
     @Test
+    fun invalidUtf8MetadataOpensReadOnly() {
+        val badTitle = parser.parse(ByteArraySource(buildBook(rawTitleBytes = byteArrayOf(0x54, 0xff.toByte()))))
+        val badAuthor = parser.parse(
+            ByteArraySource(buildBook(exth = listOf(ExthRecord(100, byteArrayOf(0xff.toByte()))))),
+        )
+
+        assertFalse(badTitle.capability.canEdit)
+        assertFalse(badTitle.capability.canSave)
+        assertFalse(badAuthor.capability.canSave)
+        assertFailsWith<BookFormatException> {
+            BookWriter().write(
+                ByteArraySource(buildBook(rawTitleBytes = byteArrayOf(0x54, 0xff.toByte()))),
+                badTitle,
+                badTitle.currentEdits,
+                ByteArraySink(),
+            )
+        }
+    }
+
+    @Test
+    fun writerRejectsNulInTitle() {
+        val source = ByteArraySource(buildBook())
+        val document = parser.parse(source)
+
+        assertFailsWith<BookFormatException> {
+            BookWriter().write(source, document, document.currentEdits.copy(title = "Bad\u0000Title"), ByteArraySink())
+        }
+    }
+
+    @Test
     fun booleanExthChecksAllBytesWithoutTruncation() {
         val wideTrue = ExthRecord(404, byteArrayOf(1, 0, 0, 0, 0, 0, 0, 0, 0))
         val wideFalse = ExthRecord(404, ByteArray(9))
@@ -160,13 +191,14 @@ private class ByteArraySink : BinarySink {
 
 private fun buildBook(
     title: String = "Test Book",
+    rawTitleBytes: ByteArray? = null,
     exth: List<ExthRecord> = listOf(ExthRecord(100, "Author".encodeToByteArray())),
     fileVersion: Int = 6,
     encryption: Int = 0,
     secondKf8Header: Boolean = false,
 ): ByteArray {
     val exthBytes = buildTestExth(exth)
-    val titleBytes = title.encodeToByteArray()
+    val titleBytes = rawTitleBytes ?: title.encodeToByteArray()
     val record0 = ByteArray(132 + exthBytes.size + titleBytes.size)
     record0[12] = (encryption ushr 8).toByte()
     record0[13] = encryption.toByte()

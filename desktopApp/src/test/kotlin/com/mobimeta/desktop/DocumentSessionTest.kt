@@ -61,6 +61,24 @@ class DocumentSessionTest {
         assertFalse(session.dirty)
     }
 
+    @Test
+    fun sourceChangedSinceOpenDetectsReplacement() {
+        val directory = java.nio.file.Files.createTempDirectory("remeta-session").toFile()
+        try {
+            val source = File(directory, "sample.mobi")
+            source.writeBytes(buildTestBook(BookEncoding.UTF8.mobiCode, emptyList()))
+            val document = BookParser().parse(InMemorySource(source.readBytes()))
+            val session = DocumentSession(source, document)
+
+            assertFalse(session.sourceChangedSinceOpen())
+
+            source.appendBytes(byteArrayOf(1))
+            assertTrue(session.sourceChangedSinceOpen())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     private class InMemorySource(private val bytes: ByteArray) : RandomAccessSource {
         override val size: Long get() = bytes.size.toLong()
         override fun read(offset: Long, length: Int): ByteArray =

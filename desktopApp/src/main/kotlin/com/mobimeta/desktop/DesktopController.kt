@@ -21,8 +21,9 @@ class DesktopController(
     var homeFocusRequest by mutableStateOf(0)
     private val exitRiskQueue = ArrayDeque<DocumentSession>()
     private var pendingExit: (() -> Unit)? = null
+    private var exitSnapshots: Map<DocumentSession, SafeBookSaver.TargetSnapshot> = emptyMap()
 
-    fun requestOpen(file: File) {
+    fun requestOpen(file: File, safeMode: Boolean = safeModeDefault) {
         try {
             if (!file.isFile) throw BookFormatException("File does not exist")
             if (file.extension.lowercase() !in setOf("mobi", "azw", "azw3")) {
@@ -35,7 +36,7 @@ class DesktopController(
             }
             val document = BookParser().parse(FileSource(canonical))
             debugLog("Opened ${canonical.absolutePath}: ${document.format}, ${document.exthRecords.size} EXTH records")
-            sessions += DocumentSession(canonical, document, safeModeDefault)
+            sessions += DocumentSession(canonical, document, safeMode)
             recentFiles.clear()
             recentFiles.addAll(recentStore.add(canonical))
         } catch (error: Exception) {
@@ -62,13 +63,21 @@ class DesktopController(
         sessions.remove(session)
     }
 
-    fun saveAndClose(session: DocumentSession) {
+    /**
+     * [snapshot] must be taken when the user confirms overwriting
+     * [DocumentSession.outputFile], so a target created or replaced after
+     * that confirmation is detected instead of silently overwritten.
+     */
+    fun saveAndClose(
+        session: DocumentSession,
+        snapshot: SafeBookSaver.TargetSnapshot = SafeBookSaver.snapshot(session.outputFile),
+    ) {
         session.showClosePrompt = false
         if (session.riskySave) {
             session.closeAfterSave = true
-            session.pendingSave = PendingSave(session.outputFile, SafeBookSaver.snapshot(session.outputFile))
+            session.pendingSave = PendingSave(session.outputFile, snapshot)
             session.showRiskPrompt = true
-        } else if (save(session, session.outputFile)) {
+        } else if (save(session, session.outputFile, snapshot)) {
             sessions.remove(session)
         }
     }
@@ -114,6 +123,13 @@ class DesktopController(
         target: File,
         snapshot: SafeBookSaver.TargetSnapshot = SafeBookSaver.snapshot(target),
     ): Boolean {
+        if (session.sourceChangedSinceOpen()) {
+            showSessionError(
+                session,
+                BookFormatException("The source file changed after it was opened. Reopen it before saving."),
+            )
+            return false
+        }
         val edits = try {
             session.editsOrNull() ?: throw BookFormatException("Invalid metadata values")
         } catch (error: Exception) {
@@ -137,9 +153,20 @@ class DesktopController(
         if (sessions.any { it.dirty }) showExitPrompt = true else exit()
     }
 
-    fun saveAllAndExit(exit: () -> Unit) {
+    /**
+     * [snapshots] are taken when the user confirms overwriting the existing
+     * output files, matching the normal save path.
+     */
+    fun saveAllAndExit(
+        exit: () -> Unit,
+        snapshots: Map<DocumentSession, SafeBookSaver.TargetSnapshot> =
+            sessions.filter { it.dirty }.associateWith { SafeBookSaver.snapshot(it.outputFile) },
+    ) {
         val dirty = sessions.filter { it.dirty }
-        if (!dirty.filterNot { it.riskySave }.all { save(it, it.outputFile) }) return
+        val saved = dirty.filterNot { it.riskySave }.all { session ->
+            save(session, session.outputFile, snapshots[session] ?: SafeBookSaver.snapshot(session.outputFile))
+        }
+        if (!saved) return
         val risky = dirty.filter { it.riskySave && it.dirty }
         if (risky.isEmpty()) {
             showExitPrompt = false
@@ -148,6 +175,7 @@ class DesktopController(
         }
         showExitPrompt = false
         pendingExit = exit
+        exitSnapshots = snapshots
         exitRiskQueue.clear()
         exitRiskQueue.addAll(risky)
         showNextExitRiskOrExit()
@@ -178,12 +206,16 @@ class DesktopController(
             return
         }
         next.focusRequest++
-        next.pendingSave = PendingSave(next.outputFile, SafeBookSaver.snapshot(next.outputFile))
+        next.pendingSave = PendingSave(
+            next.outputFile,
+            exitSnapshots[next] ?: SafeBookSaver.snapshot(next.outputFile),
+        )
         next.showRiskPrompt = true
     }
 
     private fun cancelExitRiskSequence() {
         exitRiskQueue.clear()
         pendingExit = null
+        exitSnapshots = emptyMap()
     }
 }

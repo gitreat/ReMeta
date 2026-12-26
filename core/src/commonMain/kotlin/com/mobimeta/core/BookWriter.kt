@@ -13,6 +13,9 @@ class BookWriter {
         }
         requireSourceMatches(source, document.layout)
 
+        if ('\u0000' in edits.title) {
+            throw BookFormatException("Full name cannot contain a NUL character")
+        }
         val original = document.layout.record0
         val titleBytes = edits.title.encodeBook(document.characterEncoding)
         if (titleBytes.size > BookParser.MAX_METADATA_FIELD_SIZE) throw BookFormatException("Full name is too large")

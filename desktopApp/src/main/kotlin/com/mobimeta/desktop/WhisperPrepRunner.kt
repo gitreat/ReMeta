@@ -10,21 +10,33 @@ import java.io.File
 class WhisperPrepRunner(
     private val inputDirectory: File,
     private val outputDirectory: File,
-    private val input: (String) -> String,
+    /** Returns the entered line, or null on end-of-input. */
+    private val input: (String) -> String?,
     private val output: (String) -> Unit,
 ) {
     fun run(): Int {
-        val files = inputDirectory.listFiles()
-            ?.filter { it.isFile && it.extension.equals("mobi", ignoreCase = true) }
-            ?.sortedBy { it.name.lowercase() }
-            .orEmpty()
+        val listed = inputDirectory.listFiles()
+        if (listed == null) {
+            output("Error: cannot read input directory ${inputDirectory.absolutePath}")
+            return 1
+        }
+        val files = listed
+            .filter { it.isFile && it.extension.lowercase() in SUPPORTED_EXTENSIONS }
+            .sortedBy { it.name.lowercase() }
         var failures = 0
-        files.forEachIndexed { index, file ->
+        for ((index, file) in files.withIndex()) {
             output("********************")
             output("File ${index + 1}/${files.size}")
             output("Filename: ${file.name}")
             try {
                 process(file)
+            } catch (_: EndOfInputException) {
+                // Stop instead of treating EOF as "keep the old ASIN" for
+                // every remaining file and writing them all out.
+                failures++
+                output("Error: input ended; stopping without writing this or later files.")
+                output("")
+                break
             } catch (error: Exception) {
                 failures++
                 output("Error: ${error.message ?: error::class.simpleName}")
@@ -34,9 +46,20 @@ class WhisperPrepRunner(
         return failures
     }
 
+    private class EndOfInputException : Exception()
+
+    private companion object {
+        val SUPPORTED_EXTENSIONS = setOf("mobi", "azw", "azw3")
+    }
+
     private fun process(file: File) {
+        val target = File(outputDirectory, file.name)
+        // Snapshot before prompting so a target replaced while the user is
+        // typing is detected rather than silently overwritten.
+        val targetSnapshot = SafeBookSaver.snapshot(target)
         val document = BookParser().parse(FileSource(file))
         output("Fullname: ${document.title}")
+        document.warnings.forEach { output("Warning: $it") }
         val textRecords = document.exthRecords.mapNotNull { record ->
             val value = record.metadataValue(document.characterEncoding)
             if (value is MetadataValue.Text) record.type to value.value else null
@@ -44,7 +67,8 @@ class WhisperPrepRunner(
         textRecords.firstOrNull { it.first == 100 }?.let { output("Author: ${it.second}") }
         textRecords.firstOrNull { it.first == 104 }?.let { output("ISBN: ${it.second}") }
         val oldAsin = textRecords.firstOrNull { it.first == 113 }?.second
-        val entered = input(if (oldAsin == null) "ASIN: " else "ASIN [$oldAsin]: ").trim()
+        val entered = (input(if (oldAsin == null) "ASIN: " else "ASIN [$oldAsin]: ")
+            ?: throw EndOfInputException()).trim()
         val asin = entered.ifEmpty { oldAsin }
 
         val records = document.exthRecords
@@ -60,8 +84,7 @@ class WhisperPrepRunner(
             document.outputLanguage,
             records,
         )
-        val target = File(outputDirectory, file.name)
-        SafeBookSaver.save(file, document, edits, target, safeMode = false, SafeBookSaver.snapshot(target))
+        SafeBookSaver.save(file, document, edits, target, safeMode = false, targetSnapshot)
         output("Saved: ${target.absolutePath}")
     }
 }

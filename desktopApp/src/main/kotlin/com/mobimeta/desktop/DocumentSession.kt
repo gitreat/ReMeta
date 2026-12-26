@@ -21,6 +21,17 @@ class DocumentSession(
     safeModeDefault: Boolean = false,
 ) {
     val id: String = UUID.randomUUID().toString()
+
+    // Fingerprint of the source file as opened. Saving re-reads the source,
+    // so refuse to save if another program replaced it in the meantime;
+    // combining the old parsed header with new content could corrupt the copy.
+    private val sourceLengthAtOpen: Long = sourceFile.length()
+    private val sourceModifiedAtOpen: Long = sourceFile.lastModified()
+
+    fun sourceChangedSinceOpen(): Boolean =
+        !sourceFile.isFile ||
+            sourceFile.length() != sourceLengthAtOpen ||
+            sourceFile.lastModified() != sourceModifiedAtOpen
     var title by mutableStateOf(document.title)
     var locale by mutableStateOf(document.locale)
     var inputLanguage by mutableStateOf(document.inputLanguage)

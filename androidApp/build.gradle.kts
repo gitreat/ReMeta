@@ -27,8 +27,8 @@ android {
         applicationId = "com.mobimeta.remeta"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -102,10 +102,10 @@ tasks.register<Copy>("packageAndroidRelease") {
     description = "Builds and copies the signed Android APK and AAB to dist."
     dependsOn("assembleRelease", "bundleRelease")
     from(layout.buildDirectory.file("outputs/apk/release/androidApp-release.apk")) {
-        rename { "ReMeta-1.0.0-android.apk" }
+        rename { "ReMeta-1.0.1-android.apk" }
     }
     from(layout.buildDirectory.file("outputs/bundle/release/androidApp-release.aab")) {
-        rename { "ReMeta-1.0.0-android.aab" }
+        rename { "ReMeta-1.0.1-android.aab" }
     }
     into(reMetaDistDirectory)
 }
