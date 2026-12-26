@@ -39,6 +39,25 @@ jobs:
       - name: Run unit tests and Android release compile check
         run: ./gradlew :core:jvmTest :desktopApp:test :androidApp:testDebugUnitTest :androidApp:compileReleaseKotlin --no-daemon
 
+      - name: Build Android debug APK
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: |
+          ./gradlew :androidApp:assembleDebug --no-daemon
+          apk="$(find "${TMPDIR:-/tmp}/ReMeta-build" -path '*outputs/apk/debug/*.apk' | head -n 1)"
+          test -n "$apk"
+          version="$(sed -n 's/.*reMetaVersion = "\([^"]*\)".*/\1/p' desktopApp/build.gradle.kts | head -n 1)"
+          mkdir -p android-dist
+          cp "$apk" "android-dist/ReMeta-$version-debug.apk"
+          ls -lh android-dist
+
+      - name: Upload Android APK
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: android-dist/*
+          if-no-files-found: error
+
   build-windows:
     name: Package Windows (MSI + Portable ZIP)
     needs: test
@@ -109,11 +128,12 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
-      - name: Download Windows artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          name: windows-release
+          pattern: "{windows-release,android-apk}"
           path: dist
+          merge-multiple: true
 
       - name: Create or update GitHub Release
         env:
