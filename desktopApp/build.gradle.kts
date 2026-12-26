@@ -120,10 +120,15 @@ tasks.register<Exec>("packageWindowsMsi") {
         }.get().metadata.installationPath.file("bin/jpackage.exe").asFile
         val appImage = layout.buildDirectory.dir("compose/binaries/main/app/ReMeta").get().asFile
         val destination = reMetaDistDirectory.apply { mkdirs() }
-        val wixDirectory = rootProject.layout.buildDirectory.dir("wix311").get().asFile
-        if (!wixDirectory.resolve("candle.exe").isFile) {
-            error("WiX 3.11 was not found. Run a Compose MSI task once to download it.")
-        }
+        val configuredWix = providers.environmentVariable("REMETA_WIX_DIR").orNull?.let(::file)
+        val cachedWix = rootProject.layout.buildDirectory.dir("wix311").get().asFile
+        val pathWix = System.getenv("PATH").orEmpty()
+            .split(File.pathSeparator)
+            .map(::file)
+            .firstOrNull { it.resolve("candle.exe").isFile }
+        val wixDirectory = listOfNotNull(configuredWix, cachedWix, pathWix)
+            .firstOrNull { it.resolve("candle.exe").isFile }
+            ?: error("WiX 3.11 was not found. Set REMETA_WIX_DIR, add WiX 3.11 to PATH, or run a Compose MSI task once to download it.")
         environment("PATH", "${wixDirectory.absolutePath};${System.getenv("PATH")}")
         commandLine(
             jpackage.absolutePath,

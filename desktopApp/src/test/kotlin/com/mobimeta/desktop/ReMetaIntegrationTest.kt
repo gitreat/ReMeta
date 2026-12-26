@@ -119,11 +119,17 @@ class ReMetaIntegrationTest {
             ?.takeIf { it.isNotBlank() }
             ?.let(::File)
             ?.listFiles()
-            ?.firstOrNull { it.extension == "azw3" }
+            ?.firstOrNull { it.extension.equals("azw3", ignoreCase = true) }
             ?.let { return it }
 
         val candidates = listOf(File("sample-books"), File("../sample-books"))
-        return candidates.firstNotNullOfOrNull { directory -> directory.listFiles()?.firstOrNull { it.extension == "azw3" } }
-            ?: error("Sample AZW3 was not found")
+        val sample = candidates.firstNotNullOfOrNull { directory ->
+            directory.listFiles()?.firstOrNull { it.extension.equals("azw3", ignoreCase = true) }
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+            sample != null,
+            "Sample AZW3 was not found; set REMETA_SAMPLE_BOOKS_DIR to run sample integration tests",
+        )
+        return sample!!
     }
 }

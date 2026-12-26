@@ -17,19 +17,17 @@ class BookWriter {
         val titleBytes = edits.title.encodeBook(document.characterEncoding)
         if (titleBytes.size > BookParser.MAX_METADATA_FIELD_SIZE) throw BookFormatException("Full name is too large")
         val exthBytes = buildExth(edits.exthRecords)
-        val oldExthSize = document.layout.exthEnd - document.layout.exthStart
-        val oldTitleSize = document.layout.fullNameLength
-        val newRecord0SizeWithoutSuffix = document.layout.exthStart + exthBytes.size +
-            (document.layout.fullNameOffset - document.layout.exthEnd) + titleBytes.size
-        val oldRecord0SizeWithoutSuffix = document.layout.fullNameOffset + document.layout.fullNameLength
-        if (safeMode && newRecord0SizeWithoutSuffix != oldRecord0SizeWithoutSuffix) {
-            throw BookFormatException("Safe mode forbids changes that alter Record 0 length")
-        }
-
         val betweenExthAndTitleStart = document.layout.exthEnd
         val betweenExthAndTitleEnd = document.layout.fullNameOffset
         if (betweenExthAndTitleEnd < betweenExthAndTitleStart) {
             throw BookFormatException("Full name overlaps the EXTH header")
+        }
+
+        val newRecord0SizeWithoutSuffix = document.layout.exthStart + exthBytes.size +
+            (betweenExthAndTitleEnd - betweenExthAndTitleStart) + titleBytes.size
+        val oldRecord0SizeWithoutSuffix = document.layout.fullNameOffset + document.layout.fullNameLength
+        if (safeMode && newRecord0SizeWithoutSuffix != oldRecord0SizeWithoutSuffix) {
+            throw BookFormatException("Safe mode forbids changes that alter Record 0 length")
         }
 
         val prefix = original.copyOfRange(0, document.layout.exthStart)
@@ -55,7 +53,13 @@ class BookWriter {
         val record0Start = document.layout.recordOffsets.first()
         val pdbPrefix = source.readChecked(0, checkedInt(record0Start, "PDB header"), "PDB header").copyOf()
         document.layout.recordOffsets.forEachIndexed { index, offset ->
-            if (index > 0) pdbPrefix.putU32(78 + index * 8, offset + delta)
+            if (index > 0) {
+                val updatedOffset = offset + delta
+                if (updatedOffset !in 0..0xffff_ffffL) {
+                    throw BookFormatException("Updated PDB record offset exceeds 32-bit limit")
+                }
+                pdbPrefix.putU32(78 + index * 8, updatedOffset)
+            }
         }
 
         sink.write(pdbPrefix)

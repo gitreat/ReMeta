@@ -64,7 +64,10 @@ fun main(args: Array<String>) {
     if (args.any { it == "-d" }) System.setProperty("remeta.debug", "true")
     val fileArguments = args.filterNot { it.startsWith("-") }
     val coordinator = SingleInstanceCoordinator()
-    if (coordinator.forwardIfRunning(fileArguments)) return
+    if (coordinator.forwardIfRunning(fileArguments)) {
+        coordinator.close()
+        return
+    }
 
     application {
         val settings = remember { AppSettings() }
@@ -147,7 +150,6 @@ fun main(args: Array<String>) {
                                     },
                                     onSaveAs = {
                                         chooseSave(window, session.outputFile, strings)?.let {
-                                            session.outputFile = it
                                             requestSaveWithOverwrite(window, strings, controller, session, it)
                                         }
                                     },
@@ -223,7 +225,8 @@ private fun EditorView(
                 Modifier.clickable { chooseSave(window, session.outputFile, strings)?.let { session.outputFile = it } },
             )
             HorizontalDivider()
-            LabeledField(strings["fullName"], session.title, { session.title = it }, !session.safeMode)
+            val canEdit = session.document.capability.canEdit && !session.safeMode
+            LabeledField(strings["fullName"], session.title, { session.title = it }, canEdit)
             Row {
                 Spacer(Modifier.width(LABEL_COLUMN_WIDTH))
                 CompactActionButton(onClick = { session.showHeaderInfo = true }) { Text(strings["headerInfo"]) }
@@ -241,7 +244,7 @@ private fun EditorView(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CompactActionButton(onClick = { session.showAddDialog = true }, enabled = !session.safeMode) {
+                        CompactActionButton(onClick = { session.showAddDialog = true }, enabled = canEdit) {
                             Text(strings["add"])
                         }
                         Spacer(Modifier.width(5.dp))
@@ -252,7 +255,7 @@ private fun EditorView(
                                     session.selectedRecord = null
                                 }
                             },
-                            enabled = !session.safeMode && session.selectedRecord != null,
+                            enabled = canEdit && session.selectedRecord != null,
                         ) { Text(strings["remove"]) }
                     }
                 }
@@ -494,7 +497,7 @@ internal fun parseDroppedFile(value: String): File {
     val uri = runCatching { URI(value) }.getOrNull()
     if (uri?.scheme.equals("file", ignoreCase = true)) {
         if (!uri?.authority.isNullOrBlank()) {
-            return File("\\\\${uri.authority}${uri.path.replace('/', '\\')}")
+            return File("\\\\${uri.authority}${uri.path.orEmpty().replace('/', '\\')}")
         }
         return runCatching { Paths.get(uri).toFile() }
             .recoverCatching { File(uri) }

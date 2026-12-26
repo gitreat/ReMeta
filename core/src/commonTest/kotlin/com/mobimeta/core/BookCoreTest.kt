@@ -133,6 +133,15 @@ class BookCoreTest {
         assertFailsWith<BookFormatException> { checkedAdd(1, -1, "test") }
         assertFailsWith<BookFormatException> { checkedAdd(Int.MAX_VALUE, 1, "test") }
     }
+
+    @Test
+    fun booleanExthChecksAllBytesWithoutTruncation() {
+        val wideTrue = ExthRecord(404, byteArrayOf(1, 0, 0, 0, 0, 0, 0, 0, 0))
+        val wideFalse = ExthRecord(404, ByteArray(9))
+
+        assertEquals(MetadataValue.BooleanValue(true), wideTrue.metadataValue(BookEncoding.UTF8))
+        assertEquals(MetadataValue.BooleanValue(false), wideFalse.metadataValue(BookEncoding.UTF8))
+    }
 }
 
 private class ByteArraySource(private val bytes: ByteArray) : RandomAccessSource {

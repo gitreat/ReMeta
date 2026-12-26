@@ -353,10 +353,11 @@ private fun EditorScreen(
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Text(session.source.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            val canEdit = session.document.capability.canEdit && !session.safeMode
             OutlinedTextField(
                 value = session.title,
                 onValueChange = { session.title = it },
-                enabled = session.document.capability.canEdit,
+                enabled = canEdit,
                 label = { Text(strings["fullName"]) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -372,7 +373,7 @@ private fun EditorScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Button(
                     onClick = { session.showAddDialog = true },
-                    enabled = session.document.capability.canEdit,
+                    enabled = canEdit,
                     modifier = Modifier.height(56.dp).width(112.dp),
                 ) {
                     Text(strings["add"])
@@ -385,7 +386,7 @@ private fun EditorScreen(
                             session.selectedRecord = null
                         }
                     },
-                    enabled = session.document.capability.canEdit && session.selectedRecord != null,
+                    enabled = canEdit && session.selectedRecord != null,
                     modifier = Modifier.height(56.dp).width(112.dp),
                 ) {
                     Text(strings["remove"])

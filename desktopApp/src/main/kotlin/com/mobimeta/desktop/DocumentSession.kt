@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.mobimeta.core.BOOLEAN_EXTH_TYPE
 import com.mobimeta.core.BookDocument
 import com.mobimeta.core.BookEdits
+import com.mobimeta.core.BookFormatException
 import com.mobimeta.core.ExthRecord
 import com.mobimeta.core.MetadataValue
 import com.mobimeta.core.currentEdits
@@ -47,15 +48,19 @@ class DocumentSession(
         get() = document.format.name == "HYBRID" || document.headerInfo.encryptionType != 0
 
     val dirty: Boolean
-        get() = editsOrNull()?.let { it != savedBaseline } ?: true
+        get() = if (!document.capability.canSave) false else editsOrNull()?.let { it != savedBaseline } ?: true
 
-    fun editsOrNull(): BookEdits? = BookEdits(
-        title = title,
-        locale = locale,
-        inputLanguage = inputLanguage,
-        outputLanguage = outputLanguage,
-        exthRecords = records.map { it.toRecord(document) },
-    )
+    fun editsOrNull(): BookEdits? = try {
+        BookEdits(
+            title = title,
+            locale = locale,
+            inputLanguage = inputLanguage,
+            outputLanguage = outputLanguage,
+            exthRecords = records.map { it.toRecord(document) },
+        )
+    } catch (_: BookFormatException) {
+        null
+    }
 }
 
 data class PendingSave(
@@ -69,6 +74,7 @@ class EditableExthRecord private constructor(
     val kind: Kind,
     textValue: String = "",
     booleanValue: Boolean = false,
+    private val booleanWidth: Int = 1,
     val rawValue: ByteArray = byteArrayOf(),
 ) {
     enum class Kind { TEXT, BOOLEAN, RAW }
@@ -87,7 +93,7 @@ class EditableExthRecord private constructor(
 
     fun toRecord(document: BookDocument): ExthRecord = when (kind) {
         Kind.TEXT -> ExthRecord(type, document.characterEncoding.encodeMetadata(textValue))
-        Kind.BOOLEAN -> ExthRecord(type, byteArrayOf(if (booleanValue) 1 else 0))
+        Kind.BOOLEAN -> ExthRecord(type, encodeBoolean(booleanValue, booleanWidth))
         Kind.RAW -> ExthRecord(type, rawValue.copyOf())
     }
 
@@ -107,6 +113,7 @@ class EditableExthRecord private constructor(
                     record.description,
                     Kind.BOOLEAN,
                     booleanValue = value.value,
+                    booleanWidth = record.data.size.coerceAtLeast(1),
                 )
                 is MetadataValue.RawBytes -> EditableExthRecord(
                     record.type,
@@ -121,6 +128,11 @@ class EditableExthRecord private constructor(
                 EditableExthRecord(type, description, Kind.BOOLEAN, booleanValue = parseBoolean(value))
             } else {
                 EditableExthRecord(type, description, Kind.TEXT, textValue = value)
+            }
+
+        private fun encodeBoolean(value: Boolean, width: Int): ByteArray =
+            ByteArray(width.coerceAtLeast(1)).also {
+                if (value) it[it.lastIndex] = 1
             }
 
         private fun parseBoolean(value: String): Boolean =

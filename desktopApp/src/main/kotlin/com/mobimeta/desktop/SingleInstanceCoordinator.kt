@@ -9,6 +9,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.nio.channels.FileLock
 import java.nio.channels.OverlappingFileLockException
 import java.util.UUID
@@ -40,7 +41,7 @@ class SingleInstanceCoordinator {
             if (port > 0 && serverNonce != null) {
                 try {
                     Socket(InetAddress.getLoopbackAddress(), port).use { socket ->
-                        PrintWriter(socket.getOutputStream(), true).use { writer ->
+                        PrintWriter(socket.getOutputStream().writer(Charsets.UTF_8), true).use { writer ->
                             writer.println(serverNonce)
                             if (arguments.isEmpty()) writer.println(FOCUS_MESSAGE)
                             arguments.filter { it.length <= MAX_MESSAGE_LENGTH }.forEach(writer::println)
@@ -67,13 +68,15 @@ class SingleInstanceCoordinator {
                 try {
                     server!!.accept().use { socket ->
                         socket.soTimeout = 2_000
-                        BufferedReader(InputStreamReader(socket.getInputStream())).use { reader ->
+                        BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8)).use { reader ->
                             if (reader.readLine() != nonce) return@use
                             reader.lineSequence()
                                 .filter { it.length <= MAX_MESSAGE_LENGTH }
                                 .forEach(onMessage)
                         }
                     }
+                } catch (_: SocketTimeoutException) {
+                    continue
                 } catch (_: SocketException) {
                     break
                 }

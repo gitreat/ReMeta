@@ -1,0 +1,128 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional release tag (e.g. v1.0.0) to publish a GitHub Release"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Test (core, desktop, android)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Run unit tests and Android release compile check
+        run: ./gradlew :core:jvmTest :desktopApp:test :androidApp:testDebugUnitTest :androidApp:compileReleaseKotlin --no-daemon
+
+  build-windows:
+    name: Package Windows (MSI + Portable ZIP)
+    needs: test
+    runs-on: windows-latest
+    env:
+      REMETA_BUILD_DIR: ${{ runner.temp }}\ReMeta-build
+      REMETA_DIST_DIR: ${{ runner.temp }}\ReMeta-dist
+      REMETA_WIX_DIR: ${{ runner.temp }}\wix311
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure WiX 3.11 is available
+        shell: pwsh
+        run: |
+          $wixBin = Join-Path $env:REMETA_WIX_DIR "candle.exe"
+          if (-not (Test-Path -LiteralPath $wixBin)) {
+            $preinstalled = @(
+              "C:\Program Files (x86)\WiX Toolset v3.11\bin",
+              "C:\Program Files\WiX Toolset v3.11\bin"
+            ) | Where-Object { Test-Path -LiteralPath (Join-Path $_ "candle.exe") } | Select-Object -First 1
+            if ($preinstalled) {
+              "REMETA_WIX_DIR=$preinstalled" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+              Write-Host "Using preinstalled WiX 3.11 at $preinstalled"
+              exit 0
+            }
+            New-Item -ItemType Directory -Force -Path $env:REMETA_WIX_DIR | Out-Null
+            $zipPath = Join-Path $env:RUNNER_TEMP "wix311-binaries.zip"
+            Invoke-WebRequest -Uri "https://github.com/wixtoolset/wix3/releases/download/wix3112rtm/wix311-binaries.zip" -OutFile $zipPath
+            Expand-Archive -Path $zipPath -DestinationPath $env:REMETA_WIX_DIR -Force
+            Remove-Item -LiteralPath $zipPath -Force
+          }
+
+      - name: Build Windows MSI and portable ZIP
+        shell: pwsh
+        run: .\gradlew.bat :desktopApp:packageWindowsMsi :desktopApp:packagePortable --no-daemon
+
+      - name: Verify release artifacts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -LiteralPath $env:REMETA_DIST_DIR -File
+          if (-not $files) { throw "No Windows release artifacts were created." }
+          $files | Format-Table Name, Length
+          $msi = $files | Where-Object { $_.Extension -eq ".msi" }
+          $zip = $files | Where-Object { $_.Extension -eq ".zip" }
+          if (-not $msi) { throw "MSI artifact is missing." }
+          if (-not $zip) { throw "Portable ZIP artifact is missing." }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}\ReMeta-dist\*
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" dist/* --clobber
+          else
+            gh release create "$TAG_NAME" dist/* --title "ReMeta $TAG_NAME" --generate-notes
+          fi

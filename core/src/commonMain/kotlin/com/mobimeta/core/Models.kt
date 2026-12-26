@@ -39,7 +39,7 @@ data class ExthRecord(
     override fun hashCode(): Int = 31 * type + data.contentHashCode()
 
     fun metadataValue(encoding: BookEncoding): MetadataValue = when {
-        type == BOOLEAN_EXTH_TYPE -> MetadataValue.BooleanValue(data.toUnsignedInt() != 0L)
+        type == BOOLEAN_EXTH_TYPE -> MetadataValue.BooleanValue(data.any { it != 0.toByte() })
         description != null -> MetadataValue.Text(encoding.decodeMetadata(data))
         else -> MetadataValue.RawBytes(data.copyOf())
     }
@@ -166,9 +166,3 @@ val KNOWN_EXTH_TYPES = linkedMapOf(
 )
 
 const val BOOLEAN_EXTH_TYPE = 404
-
-private fun ByteArray.toUnsignedInt(): Long {
-    var result = 0L
-    for (byte in this) result = (result shl 8) or (byte.toLong() and 0xff)
-    return result
-}

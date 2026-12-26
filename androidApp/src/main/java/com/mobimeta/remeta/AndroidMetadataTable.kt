@@ -60,6 +60,7 @@ fun AndroidMetadataTable(
                     else -> MaterialTheme.colorScheme.surface
                 }
                 val textColor = if (asin) accent else MaterialTheme.colorScheme.onSurface
+                val canEdit = session.document.capability.canEdit && !session.safeMode
                 Row(
                     Modifier.fillMaxWidth().gridRow(gridColor, background),
                     verticalAlignment = Alignment.CenterVertically,
@@ -73,7 +74,7 @@ fun AndroidMetadataTable(
                         AndroidEditableExthRecord.Kind.TEXT -> BasicTextField(
                             value = record.textValue,
                             onValueChange = { record.textValue = it },
-                            enabled = !session.safeMode,
+                            enabled = canEdit,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodySmall.copy(color = textColor),
                             cursorBrush = SolidColor(if (asin) accent else MaterialTheme.colorScheme.primary),
@@ -91,7 +92,7 @@ fun AndroidMetadataTable(
                                     session.selectedRecord = index
                                     record.booleanValue = it
                                 },
-                                enabled = !session.safeMode,
+                                enabled = canEdit,
                             )
                         }
                         AndroidEditableExthRecord.Kind.RAW -> TextCell(

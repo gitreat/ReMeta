@@ -219,15 +219,19 @@ class AndroidDocumentSession(opened: OpenedAndroidBook) {
         get() = document.format.name == "HYBRID" || document.headerInfo.encryptionType != 0
 
     val dirty: Boolean
-        get() = editsOrNull()?.let { it != savedBaseline } ?: true
+        get() = if (!document.capability.canSave) false else editsOrNull()?.let { it != savedBaseline } ?: true
 
-    fun editsOrNull(): BookEdits = BookEdits(
-        title = title,
-        locale = document.locale,
-        inputLanguage = document.inputLanguage,
-        outputLanguage = document.outputLanguage,
-        exthRecords = records.map { it.toRecord(document) },
-    )
+    fun editsOrNull(): BookEdits? = try {
+        BookEdits(
+            title = title,
+            locale = document.locale,
+            inputLanguage = document.inputLanguage,
+            outputLanguage = document.outputLanguage,
+            exthRecords = records.map { it.toRecord(document) },
+        )
+    } catch (_: BookFormatException) {
+        null
+    }
 }
 
 class AndroidEditableExthRecord private constructor(
@@ -236,6 +240,7 @@ class AndroidEditableExthRecord private constructor(
     val kind: Kind,
     textValue: String = "",
     booleanValue: Boolean = false,
+    private val booleanWidth: Int = 1,
     val rawValue: ByteArray = byteArrayOf(),
 ) {
     enum class Kind { TEXT, BOOLEAN, RAW }
@@ -253,7 +258,7 @@ class AndroidEditableExthRecord private constructor(
 
     fun toRecord(document: BookDocument): ExthRecord = when (kind) {
         Kind.TEXT -> ExthRecord(type, document.characterEncoding.encodeMetadata(textValue))
-        Kind.BOOLEAN -> ExthRecord(type, byteArrayOf(if (booleanValue) 1 else 0))
+        Kind.BOOLEAN -> ExthRecord(type, encodeBoolean(booleanValue, booleanWidth))
         Kind.RAW -> ExthRecord(type, rawValue.copyOf())
     }
 
@@ -264,7 +269,11 @@ class AndroidEditableExthRecord private constructor(
                     record.type, record.description, Kind.TEXT, textValue = value.value,
                 )
                 is MetadataValue.BooleanValue -> AndroidEditableExthRecord(
-                    BOOLEAN_EXTH_TYPE, record.description, Kind.BOOLEAN, booleanValue = value.value,
+                    BOOLEAN_EXTH_TYPE,
+                    record.description,
+                    Kind.BOOLEAN,
+                    booleanValue = value.value,
+                    booleanWidth = record.data.size.coerceAtLeast(1),
                 )
                 is MetadataValue.RawBytes -> AndroidEditableExthRecord(
                     record.type, null, Kind.RAW, rawValue = value.value,
@@ -279,6 +288,11 @@ class AndroidEditableExthRecord private constructor(
                 )
             } else {
                 AndroidEditableExthRecord(type, description, Kind.TEXT, textValue = value)
+            }
+
+        private fun encodeBoolean(value: Boolean, width: Int): ByteArray =
+            ByteArray(width.coerceAtLeast(1)).also {
+                if (value) it[it.lastIndex] = 1
             }
     }
 }

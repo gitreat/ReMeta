@@ -73,6 +73,7 @@ private fun MetadataRow(
     }
     val textColor = if (asin) accent else MaterialTheme.colorScheme.onSurface
 
+    val canEdit = session.document.capability.canEdit && !session.safeMode
     Row(
         Modifier.fillMaxWidth().metadataGridRow(gridColor, background),
         verticalAlignment = Alignment.CenterVertically,
@@ -89,7 +90,7 @@ private fun MetadataRow(
             EditableExthRecord.Kind.TEXT -> MetadataCellEditor(
                 value = record.textValue,
                 onValueChange = { record.textValue = it },
-                enabled = !session.safeMode,
+                enabled = canEdit,
                 modifier = Modifier.weight(VALUE_COLUMN_WEIGHT)
                     .onFocusChanged { if (it.isFocused) session.selectedRecord = index },
                 showBorder = false,
@@ -102,7 +103,7 @@ private fun MetadataRow(
                     session.selectedRecord = index
                     record.booleanValue = it
                 },
-                enabled = !session.safeMode,
+                enabled = canEdit,
                 modifier = Modifier.weight(VALUE_COLUMN_WEIGHT),
             )
             EditableExthRecord.Kind.RAW -> MetadataTextCell(
