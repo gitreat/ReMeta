@@ -44,9 +44,9 @@ jobs:
     needs: test
     runs-on: windows-latest
     env:
-      REMETA_BUILD_DIR: ${{ github.workspace }}\..\ReMeta-build
-      REMETA_DIST_DIR: ${{ github.workspace }}\..\ReMeta-dist
-      REMETA_WIX_DIR: ${{ github.workspace }}\..\wix311
+      REMETA_BUILD_DIR: ${{ github.workspace }}\.remeta-build
+      REMETA_DIST_DIR: ${{ github.workspace }}\.remeta-dist
+      REMETA_WIX_DIR: ${{ github.workspace }}\.wix311
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
