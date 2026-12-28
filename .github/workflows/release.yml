@@ -21,6 +21,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      # Fail before building if the release tag already exists but points at
+      # a different commit than the one being built (e.g. dispatching from
+      # main with an older tag). A not-yet-existing tag is allowed here and
+      # is created at the build commit by the release job.
+      - name: Verify release tag matches build commit
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        env:
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          REQUIRE_EXISTING: ${{ github.event_name == 'push' }}
+        run: bash .github/scripts/verify-release-tag.sh "$TAG_NAME" "$GITHUB_SHA" "$REQUIRE_EXISTING"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -128,6 +138,16 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
+            - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Re-verify right before publishing, in case the tag was created or
+      # moved while the build was running.
+      - name: Verify release tag matches build commit
+        env:
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          REQUIRE_EXISTING: ${{ github.event_name == 'push' }}
+        run: bash .github/scripts/verify-release-tag.sh "$TAG_NAME" "$GITHUB_SHA" "$REQUIRE_EXISTING"
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
@@ -146,5 +166,9 @@ jobs:
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" dist/* --clobber
           else
-            gh release create "$TAG_NAME" dist/* --title "ReMeta $TAG_NAME" --generate-notes
+            # --target pins a newly created tag to the exact build commit
+            # (it is ignored when the tag already exists, which the verify
+            # step above has already checked against $GITHUB_SHA).
+            gh release create "$TAG_NAME" dist/* --title "ReMeta $TAG_NAME" --generate-notes --target "$GITHUB_SHA"
           fi
+      
