@@ -171,4 +171,3 @@ jobs:
             # step above has already checked against $GITHUB_SHA).
             gh release create "$TAG_NAME" dist/* --title "ReMeta $TAG_NAME" --generate-notes --target "$GITHUB_SHA"
           fi
-      
