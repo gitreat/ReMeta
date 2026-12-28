@@ -138,7 +138,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
-            - name: Checkout repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       # Re-verify right before publishing, in case the tag was created or
